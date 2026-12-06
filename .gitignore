@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+venv/
+.venv/
+env/
+.env/
+
+# Secrets and local configuration
+.streamlit/secrets.toml
+.env.*
+!.env.example
+
+# Local data, editor and OS files
+*.db
+*.sqlite3
+*.csv
+*.xlsx
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
