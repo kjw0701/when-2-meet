@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 
 st.set_page_config(
     page_title="WHEN 2 MEET | 모두의 시간표",
@@ -126,10 +125,13 @@ with st.sidebar:
             edited = st.text_input(
                 f"참여자 {idx+1}",
                 value=p_name,
-                key=f"name_input_{idx}",
+                key=f"name_input_{p_name}",
                 label_visibility="collapsed"
             ).strip()
             final_name = edited if edited else p_name
+            if final_name != p_name and final_name in st.session_state.schedules:
+                st.warning("이미 사용 중인 이름입니다.")
+                final_name = p_name
             # 이름이 변경된 경우 스케줄 데이터 이전
             if final_name != p_name and final_name not in st.session_state.schedules:
                 st.session_state.schedules[final_name] = st.session_state.schedules.pop(p_name)
@@ -177,9 +179,7 @@ with tab1:
             index=0
         )
     with sel_col2:
-        st.info("💡 **체크(✅) = 만날 수 있는 시간** / **체크 해제(⬜) = 바쁜·수면 시간**
-
-일일이 한 칸씩 누르지 말고 아래 **빠른 일괄 설정 버튼**을 먼저 활용해 보세요!")
+        st.info("💡 **체크(✅) = 만날 수 있는 시간** / **체크 해제(⬜) = 바쁜·수면 시간**\n\n일일이 한 칸씩 누르지 말고 아래 **빠른 일괄 설정 버튼**을 먼저 활용해 보세요!")
 
     df_current = st.session_state.schedules[selected_user].copy()
 
@@ -215,7 +215,7 @@ with tab1:
         with r_col2:
             start_t = st.selectbox("시작 시간", TIMES, index=18)  # 09:00
         with r_col3:
-            end_t = st.selectbox("종료 시간", TIMES, index=24)    # 12:00
+            end_t = st.selectbox("종료 시간", TIMES + ["24:00"], index=24)    # 12:00
         with r_col4:
             action_type = st.selectbox("변경 상태", ["불가능(바쁨) 처리", "가능 처리"])
         with r_col5:
@@ -224,16 +224,20 @@ with tab1:
             if st.button("적용", type="primary", use_container_width=True):
                 if target_days:
                     s_idx = TIMES.index(start_t)
-                    e_idx = TIMES.index(end_t)
-                    if s_idx <= e_idx:
-                        target_slice = TIMES[s_idx:e_idx+1]
-                        df_current.loc[target_slice, target_days] = (action_type == "가능 처리")
+                    e_idx = 48 if end_t == "24:00" else TIMES.index(end_t)
+                    if s_idx == e_idx:
+                        st.warning("시작과 종료 시간을 다르게 선택해 주세요.")
+                    else:
+                        available = action_type == "가능 처리"
+                        if s_idx < e_idx:
+                            df_current.loc[TIMES[s_idx:e_idx], target_days] = available
+                        else:
+                            next_days = [DAYS[(DAYS.index(day) + 1) % 7] for day in target_days]
+                            df_current.loc[TIMES[s_idx:], target_days] = available
+                            df_current.loc[TIMES[:e_idx], next_days] = available
                         st.session_state.schedules[selected_user] = df_current
                         st.rerun()
-                    else:
-                        st.error("종료 시간이 시작 시간보다 빠릅니다.")
 
-    
     view_mode = st.radio(
         "표시할 시간대 범위",
         ["주요 활동 시간 (08:00 ~ 23:30)", "전체 24시간 (00:00 ~ 23:30)"],
@@ -242,8 +246,19 @@ with tab1:
     visible_times = TIMES[16:] if "주요 활동" in view_mode else TIMES
 
     
-    edited_subset = st.data_editor(
+    editor_key = f"grid_{selected_user}_{len(visible_times)}"
+
+    def save_cells():
+        schedule = st.session_state.schedules[selected_user]
+        for row, changes in st.session_state[editor_key]["edited_rows"].items():
+            for day, available in changes.items():
+                schedule.at[visible_times[int(row)], day] = bool(available)
+
+    st.data_editor(
         df_current.loc[visible_times],
+        key=editor_key,
+        on_change=save_cells,
+        disabled=["_index"],
         use_container_width=True,
         height=520,
         column_config={
@@ -256,13 +271,6 @@ with tab1:
     )
 
     
-    if not edited_subset.equals(df_current.loc[visible_times]):
-        df_current.loc[visible_times] = edited_subset
-        st.session_state.schedules[selected_user] = df_current
-
-# ==========================================
-
-# ==========================================
 with tab2:
     num_people = len(st.session_state.participants)
 
@@ -327,7 +335,7 @@ with tab2:
             badges_html += f'<span class="slot-badge">✅ {day}요일 {s_t} ~ {e_t} ({dur:.1f}시간)</span>'
         st.markdown(badges_html, unsafe_allow_html=True)
     else:
-        st.warning(f"현재 모든 참여자({num_people}명)가 연속으로 {min_duration_hours:.1f}시간 이상 만날 수 있는 시간이 없습니다. 왼쪽 사이드바에서 최소 만남 시간을 줄이거나 일정을 조정해 보세요.")
+        st.warning(f"못 만나요 힝… 현재 모든 참여자({num_people}명)가 연속으로 {min_duration_hours:.1f}시간 이상 만날 수 있는 시간이 없습니다. 왼쪽 사이드바에서 최소 만남 시간을 줄이거나 일정을 조정해 보세요.")
 
     st.divider()
     st.subheader("🗓️ 주간 통합 가능 인원 히트맵 (08:00 ~ 23:30)")
